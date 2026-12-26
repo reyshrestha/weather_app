@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Weather App</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="card">
+    <div class="search">
+        <input type="text" placeholder="Enter City Name" spellcheck="false">
+        <button><img src="images/search.png" alt="Search"></button>
+    </div>
+    <button class="location-btn">Use My Location</button>
+    
+    <!-- Recent Searches Container -->
+    <div class="recent-searches"></div>
+
+    <!-- Loading Indicator -->
+    <div class="loading">
+        <div class="spinner"></div>
+        <p>Loading weather...</p>
+    </div>
+
+    <div class="error">
+        <p>Invalid city name</p>
+    </div>
+    <div class="weather">
+        <img src="images/rain.png" class="weather-icon" alt="Weather icon">
+        <h1 class="temp">22°C</h1>
+        <button class="unit-btn">Switch to °F</button>
+        <h2 class="city">New York</h2>
+        
+        <!-- Local Time Display -->
+        <p class="local-time"></p>
+
+        <div class="details">
+            <div class="col">
+                <img src="images/humidity.png" alt="Humidity">
+                <div>
+                    <p class="humidity">50%</p>
+                    <p>Humidity</p>
+                </div>
+            </div>
+            <div class="col">
+                <img src="images/wind.png" alt="Wind speed">
+                <div>
+                    <p class="wind">15 km/h</p>
+                    <p>Wind Speed</p>
+                </div>
+            </div>
+        </div>
+        <div class="forecast"></div>
+    </div>
+</div>
+
+<script>
+const apiKey = "6d25f00e19d42896464f15301cf0cb5b";
+const apiUrl = "https://api.openweathermap.org/data/2.5/weather?units=metric";
+const forecastUrl = "https://api.openweathermap.org/data/2.5/forecast?units=metric";
+
+const searchBox = document.querySelector(".search input");
+const searchBtn = document.querySelector(".search button");
+const locationBtn = document.querySelector(".location-btn");
+const weatherIcon = document.querySelector(".weather-icon");
+const unitBtn = document.querySelector(".unit-btn");
+const forecastContainer = document.querySelector(".forecast");
+const localTimeEl = document.querySelector(".local-time");
+const recentSearchesEl = document.querySelector(".recent-searches");
+const loadingEl = document.querySelector(".loading");
+const weatherEl = document.querySelector(".weather");
+const errorEl = document.querySelector(".error");
+const errorText = document.querySelector(".error p");
+
+let currentTempC = 22;
+let dailyForecasts = [];
+let isCelsius = true;
+let recentCities = JSON.parse(localStorage.getItem("recentCities")) || [];
+
+function getIconPath(condition) {
+    if (condition === "Clouds") return "images/cloud.png";
+    if (condition === "Clear") return "images/clear.png";
+    if (condition === "Rain" || condition === "Thunderstorm") return "images/rain.png";
+    if (condition === "Drizzle") return "images/drizzle.png";
+    if (condition === "Mist" || condition === "Haze" || condition === "Fog") return "images/mist.png";
+    return "images/cloud.png";
+}
+
+function formatTemp(tempC) {
+    return isCelsius
+        ? `${Math.round(tempC)}°C`
+        : `${Math.round((tempC * 9) / 5 + 32)}°F`;
+}
+
+function showLoading(isLoading) {
+    if (isLoading) {
+        loadingEl.style.display = "flex";
+        weatherEl.style.display = "none";
+        errorEl.style.display = "none";
+    } else {
+        loadingEl.style.display = "none";
+    }
+}
+
+function showError(message) {
+    showLoading(false);
+    errorText.textContent = message;
+    errorEl.style.display = "block";
+    weatherEl.style.display = "none";
+}
+
+function formatLocalTime(timezoneOffsetSeconds) {
+    const nowUtcMs = Date.now() + new Date().getTimezoneOffset() * 60000;
+    const cityTime = new Date(nowUtcMs + timezoneOffsetSeconds * 1000);
+
+    return cityTime.toLocaleString("en-US", {
+        weekday: "short",
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true
+    });
+}
+
+function saveRecentSearch(cityName) {
+    recentCities = recentCities.filter(
+        (city) => city.toLowerCase() !== cityName.toLowerCase()
+    );
+    recentCities.unshift(cityName);
+    recentCities = recentCities.slice(0, 5);
+
+    localStorage.setItem("recentCities", JSON.stringify(recentCities));
+    renderRecentSearches();
+}
+
+function renderRecentSearches() {
+    recentSearchesEl.innerHTML = "";
+
+    recentCities.forEach((city) => {
+        const btn = document.createElement("button");
+        btn.className = "recent-btn";
+        btn.textContent = city;
+        btn.addEventListener("click", () => {
+            searchBox.value = city;
+            checkWeather(city);
+        });
+        recentSearchesEl.appendChild(btn);
+    });
+}
+
+function renderForecast() {
+    forecastContainer.innerHTML = "";
+
+    dailyForecasts.forEach((item) => {
+        const date = new Date(item.dt_txt);
+        const dayName = date.toLocaleDateString("en-US", { weekday: "short" });
+        const iconSrc = getIconPath(item.weather[0].main);
+
+        forecastContainer.innerHTML += `
+            <div class="forecast-item">
+                <p>${dayName}</p>
+                <img src="${iconSrc}" alt="${item.weather[0].main}">
+                <p class="forecast-temp">${formatTemp(item.main.temp)}</p>
+            </div>
+        `;
+    });
+}
+
+async function fetchWeatherByQuery(queryParam) {
+    showLoading(true);
+
+    try {
+        const response = await fetch(`${apiUrl}&${queryParam}&appid=${apiKey}`);
+
+        if (!response.ok) {
+            showError("Invalid city name");
+            return;
+        }
+
+        const data = await response.json();
+
+        currentTempC = data.main.temp;
+        isCelsius = true;
+        unitBtn.textContent = "Switch to °F";
+
+        document.querySelector(".city").innerHTML = data.name;
+        document.querySelector(".temp").innerHTML = formatTemp(currentTempC);
+        document.querySelector(".humidity").innerHTML = data.main.humidity + "%";
+        document.querySelector(".wind").innerHTML = data.wind.speed + " km/h";
+        localTimeEl.textContent = `Local time: ${formatLocalTime(data.timezone)}`;
+        weatherIcon.src = getIconPath(data.weather[0].main);
+
+        saveRecentSearch(data.name);
+
+        const forecastResponse = await fetch(`${forecastUrl}&${queryParam}&appid=${apiKey}`);
+        if (forecastResponse.ok) {
+            const forecastData = await forecastResponse.json();
+            dailyForecasts = forecastData.list
+                .filter((entry) => entry.dt_txt.includes("12:00:00"))
+                .slice(0, 5);
+            renderForecast();
+        }
+
+        showLoading(false);
+        weatherEl.style.display = "block";
+    } catch (error) {
+        showError("Network error. Please try again.");
+    }
+}
+
+function checkWeather(city) {
+    const trimmedCity = city.trim();
+    if (!trimmedCity) return;
+    fetchWeatherByQuery(`q=${encodeURIComponent(trimmedCity)}`);
+}
+
+searchBtn.addEventListener("click", () => {
+    checkWeather(searchBox.value);
+});
+
+searchBox.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+        checkWeather(searchBox.value);
+    }
+});
+
+locationBtn.addEventListener("click", () => {
+    if (!navigator.geolocation) {
+        showError("Geolocation is not supported by your browser.");
+        return;
+    }
+
+    showLoading(true);
+    locationBtn.disabled = true;
+
+    navigator.geolocation.getCurrentPosition(
+        async (position) => {
+            const { latitude, longitude } = position.coords;
+            await fetchWeatherByQuery(`lat=${latitude}&lon=${longitude}`);
+            locationBtn.disabled = false;
+        },
+        () => {
+            showError("Location access denied. Please enter a city.");
+            locationBtn.disabled = false;
+        }
+    );
+});
+
+unitBtn.addEventListener("click", () => {
+    isCelsius = !isCelsius;
+    document.querySelector(".temp").innerHTML = formatTemp(currentTempC);
+    unitBtn.textContent = isCelsius ? "Switch to °F" : "Switch to °C";
+    renderForecast();
+});
+
+renderRecentSearches();
+</script>
+
+</body>
+</html>
